@@ -1,7 +1,9 @@
 // FILE: src/App.tsx
 import { LegalPage } from './pages/LegalPage';
 import { useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, useNavigate } from 'react-router-dom';
+import { GuardedNavigate } from './components/GuardedNavigate';
+import { takeReturnPath } from './logic/authSafety';
 import { ChartBoard } from './components/ChartBoard';
 import { type AddChartSubmitAction } from './components/AddChartModal';
 import { Auth } from './components/Auth';
@@ -30,6 +32,7 @@ import { Analytics } from "@vercel/analytics/react";
 function App() {
   const [session, setSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
   const navigate = useNavigate();
 
@@ -37,20 +40,30 @@ function App() {
   const [editingClient, setEditingClient] = useState<Client | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    let active = true;
+    let authEventSeen = false;
+    const timeout = setTimeout(() => { if (active) { setSessionError(true); setLoading(false); } }, 20_000);
+    supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (!active || authEventSeen) return;
+      clearTimeout(timeout);
+      if (error) { setSessionError(true); setLoading(false); return; }
+      setSessionError(false);
       setSession(session);
       setLoading(false);
       
       if (session) {
-        const redirectTarget = sessionStorage.getItem('redirectTarget');
+        const redirectTarget = takeReturnPath(sessionStorage);
         if (redirectTarget) {
-          sessionStorage.removeItem('redirectTarget');
           navigate(redirectTarget);
         }
       }
-    });
+    }).catch(() => { if (active) { clearTimeout(timeout); setSessionError(true); setLoading(false); } });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!active) return;
+      authEventSeen = true;
+      clearTimeout(timeout);
+      setSessionError(false);
       if (event === 'PASSWORD_RECOVERY') {
         setIsRecovery(true);
         setSession(newSession);
@@ -59,9 +72,8 @@ function App() {
       }
       
       if (event === 'SIGNED_IN' && newSession) {
-        const redirectTarget = sessionStorage.getItem('redirectTarget');
+        const redirectTarget = takeReturnPath(sessionStorage);
         if (redirectTarget) {
-          sessionStorage.removeItem('redirectTarget');
           setTimeout(() => navigate(redirectTarget), 100);
         }
       }
@@ -71,12 +83,13 @@ function App() {
       setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => { active = false; clearTimeout(timeout); subscription.unsubscribe(); };
   }, [navigate]);
 
   const handleSaveClient = async (clientData: any, action: AddChartSubmitAction) => {
     try {
       const savedId = await saveClient(clientData);
+      if (!savedId) throw new Error('儲存未完成，輸入內容仍保留，請確認連線後再試。');
       
       // [新增] 儲存成功且有夾帶關聯對象時，寫入雙向關聯
       if (savedId && clientData.linkRequest) {
@@ -97,6 +110,7 @@ function App() {
     }
   };
 
+  if (sessionError) return <div role="alert" className="p-8">無法確認登入狀態，已停止載入，請稍後手動重試。<button className="ml-3 border rounded p-2" onClick={() => { setSessionError(false); setLoading(true); void supabase.auth.getSession().then(({data,error}) => { setSession(data.session); setSessionError(!!error); setLoading(false); }).catch(() => { setSessionError(true); setLoading(false); }); }}>重試登入確認</button></div>;
   if (loading) {
     return <div className="flex h-screen items-center justify-center"><Loader2 className="animate-spin" /></div>;
   }
@@ -111,7 +125,7 @@ function App() {
       <Analytics />
       
       <Routes>
-        <Route path="/login" element={!session ? <Auth /> : <Navigate to="/" replace />} />
+        <Route path="/login" element={!session ? <Auth /> : <GuardedNavigate to="/" reason="already-signed-in" />} />
         
         {/* ========================================== */}
         {/* 公開頁面區 (免登入即可訪問) */}
@@ -161,7 +175,7 @@ function App() {
           <Route path="/admin" element={<RequirePermission ownerOnly><SystemAdmin /></RequirePermission>} />
         </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<GuardedNavigate to="/" reason="not-found" />} />
       </Routes>
     </PasswordResetGate>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '../supabase';
 import { temporaryPasswordEnabled } from '../logic/temporaryPassword';
 import { UpdatePassword } from './UpdatePassword';
@@ -10,6 +10,8 @@ const isAllowed = (status: any) => status?.state === 'normal'
 export function PasswordResetGate({ session, children }: { session: any; children: ReactNode }) {
   const [result, setResult] = useState<{ identity: string; status?: any; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const automaticFailures = useRef(0);
+  const lastFocusCheck = useRef(-Infinity);
   const token = session?.access_token;
   const identity = authSessionIdentity(session);
   useEffect(() => {
@@ -21,22 +23,25 @@ export function PasswordResetGate({ session, children }: { session: any; childre
       try {
         const { data, error } = await supabase.rpc('password_reset_status').abortSignal(controller.signal);
         if (error || !data) throw new Error('無法確認登入狀態，請重試或重新登入');
-        if (active) setResult({ identity, status: data });
+        if (active) { automaticFailures.current = 0; setResult({ identity, status: data }); }
       } catch {
-        if (active) setResult(previous => ({
+        if (active) { automaticFailures.current++; setResult(previous => ({
           identity,
           // Preserve an already-authorized chart in memory on a transient failure,
           // but hide it and block interaction until a successful retry. Never fail open.
           status: previous?.identity === identity && isAllowed(previous.status) ? previous.status : undefined,
-          error: '無法確認登入狀態，請重試或重新登入',
-        }));
+          error: automaticFailures.current >= 3 ? '無法確認登入狀態，已停止自動重試，請手動重試或重新登入' : '無法確認登入狀態，請重試或重新登入',
+        })); }
       } finally {
         window.clearTimeout(timeout);
       }
     };
     check();
     // Keep the form mounted on window focus, so switching apps does not erase typed passwords.
-    const refresh = () => { setAttempt(n => n + 1); };
+    const refresh = () => {
+      if (automaticFailures.current >= 3 || Date.now() - lastFocusCheck.current < 30_000 || document.visibilityState === 'hidden') return;
+      lastFocusCheck.current = Date.now(); setAttempt(n => n + 1);
+    };
     window.addEventListener('focus', refresh);
     return () => {
       active = false;
@@ -66,7 +71,7 @@ export function PasswordResetGate({ session, children }: { session: any; childre
       : <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="bg-white rounded-xl p-8 max-w-md space-y-4">
           <h1 className="text-xl font-bold">登入安全確認</h1><p role="alert">{message}</p>
-          <button className="px-4 py-2 border rounded" onClick={() => setAttempt(n => n + 1)}>重試</button>
+          <button className="px-4 py-2 border rounded" onClick={() => { automaticFailures.current = 0; setAttempt(n => n + 1); }}>重試</button>
           <button className="ml-3 px-4 py-2 border rounded" onClick={logout}>登出</button>
         </div>
       </div>;

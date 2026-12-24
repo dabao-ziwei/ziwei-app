@@ -38,7 +38,7 @@ export const RequireMeChart: React.FC<{ children: React.ReactNode }> = ({ childr
   // 如果沒有 "我" 的命盤，強制顯示精靈，並使用全螢幕遮罩蓋住原本的 Layout
   if (!hasMe) {
     return (
-      <div className="fixed inset-0 z-[9999] w-full h-screen bg-slate-900 flex items-center justify-center p-4 overflow-hidden">
+      <div data-pwa-editing="true" className="fixed inset-0 z-[9999] w-full h-screen bg-slate-900 flex items-center justify-center p-4 overflow-hidden">
         {/* 背景裝飾 */}
         <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-900/20 rounded-full blur-[100px] pointer-events-none"></div>
         <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-blue-900/10 rounded-full blur-[100px] pointer-events-none"></div>

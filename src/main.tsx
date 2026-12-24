@@ -5,24 +5,18 @@ import './index.css'
 import App from './App.tsx'
 
 // [PWA] 引入 PWA 註冊器
-import { registerSW } from 'virtual:pwa-register'
+import { startPwaUpdates } from './pwa/updates'
+import { UpdateNotice } from './pwa/UpdateNotice'
+import { AuthConnectionGate } from './components/AuthConnectionGate'
 
-// [PWA] 註冊 Service Worker (自動更新機制)
-const updateSW = registerSW({
-  onNeedRefresh() {
-    if (confirm('有新版本可用，是否重新整理更新？')) {
-      updateSW(true)
-    }
-  },
-  onOfflineReady() {
-    console.log('App ready to work offline')
-  },
-})
+// [PWA] 只註冊／通知；啟用新版與刷新必須由使用者確認。
+if (import.meta.env.PROD) startPwaUpdates()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthConnectionGate><App /></AuthConnectionGate>
+      <UpdateNotice />
     </BrowserRouter>
   </StrictMode>,
 )

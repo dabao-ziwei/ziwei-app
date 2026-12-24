@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { GuardedNavigate } from './GuardedNavigate';
 import { getMyProfile, type UserProfile } from '../db';
 import { getFeaturePermission, isOwner, type UserFeatures } from '../logic/permissions';
 import { usePermissionRefresh } from '../hooks/usePermissionRefresh';
@@ -28,5 +29,5 @@ export function RequirePermission({ feature, ownerOnly = false, children }: {
   }, [location.key]);
   if (loading) return null;
   const allowed = ownerOnly ? isOwner(profile) : !!feature && getFeaturePermission(profile, feature) === 'enabled';
-  return allowed ? <>{children}</> : <Navigate to="/" replace />;
+  return allowed ? <>{children}</> : <GuardedNavigate to="/" reason="permission-denied" />;
 }
