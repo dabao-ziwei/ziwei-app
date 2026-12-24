@@ -15,6 +15,8 @@ import { exportAndShareWhiteboard } from '../../logic/whiteboardExport';
 import { useWhiteboardMode } from '../../hooks/useWhiteboardMode';
 import { getFeaturePermission } from '../../logic/permissions';
 import { usePermissionRefresh } from '../../hooks/usePermissionRefresh';
+import { QRShareModal, ExportOptionsModal, type QRExportOptions } from '../Exchange/QRShareModal';
+import { appendBirthQR } from '../../logic/exchange/qr';
 
 interface DualChartProps {
   onBack?: () => void;
@@ -74,6 +76,7 @@ const getCurrentDaLimitIndex = (chartData: any, engine: ZiWeiEngine) => {
 };
 
 export const DualChart: React.FC<DualChartProps> = ({ onBack }) => {
+  const [qrClient,setQRClient]=useState<Client|null>(null),[exportOptions,setExportOptions]=useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const dualCaptureRef = useRef<HTMLDivElement>(null);
@@ -695,11 +698,13 @@ export const DualChart: React.FC<DualChartProps> = ({ onBack }) => {
 
   const dummyNav = () => {};
 
-  const handleWhiteboardExport = async () => {
+  const handleWhiteboardExport = async (options:QRExportOptions) => {
       if (!dualWhiteboardRef.current) return;
+      if(options.appendQR&&(hourA!==clientA.birthHour||hourB!==clientB.birthHour))throw new Error('目前為試算時辰，請先回到已儲存的時辰再附加 QR Code');
       await exportAndShareWhiteboard(
           dualWhiteboardRef.current,
-          `${clientA.name}_${clientB.name}_合盤_白板紀錄.png`
+          `${clientA.name}_${clientB.name}_合盤_白板紀錄.png`,
+          options.appendQR?b=>appendBirthQR(b,[clientA,clientB],options.includeName):undefined
       );
   };
 
@@ -762,6 +767,8 @@ export const DualChart: React.FC<DualChartProps> = ({ onBack }) => {
 
   return (
     <div className="flex flex-col h-[100dvh] w-full bg-slate-100 overflow-hidden">
+        {qrClient&&<QRShareModal key={qrClient.id} client={qrClient} onClose={()=>setQRClient(null)}/>}
+        {exportOptions&&<ExportOptionsModal onClose={()=>setExportOptions(false)} onExport={handleWhiteboardExport}/>}
         {/* Header */}
         <div className="flex justify-between items-center px-4 py-2 bg-white border-b border-gray-200 shadow-sm shrink-0 z-50 h-[56px]">
             <div className="flex items-center gap-3">
@@ -776,6 +783,8 @@ export const DualChart: React.FC<DualChartProps> = ({ onBack }) => {
             </div>
 
             <div className="flex items-center gap-2">
+                <button onClick={()=>setQRClient(clientA)} className="border rounded-lg p-2 text-xs text-blue-700">A 命例 QR</button>
+                <button onClick={()=>setQRClient(clientB)} className="border rounded-lg p-2 text-xs text-blue-700">B 命例 QR</button>
                 {canUseWhiteboard && (
                     <button
                         onClick={toggleWhiteboard}
@@ -984,7 +993,7 @@ export const DualChart: React.FC<DualChartProps> = ({ onBack }) => {
                   chartSurfaceRef={dualCaptureRef}
                   chartLayout="dual"
                   onDone={finishWhiteboard}
-                  onExport={handleWhiteboardExport}
+                  onExport={async()=>setExportOptions(true)}
               />
           )}
         </div>

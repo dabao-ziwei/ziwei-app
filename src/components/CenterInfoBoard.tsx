@@ -655,9 +655,9 @@ export const CenterInfoBoard: React.FC<CenterInfoBoardProps> = ({
               <span className="text-gray-300">-</span>
               <span>{client.birthDay.toString().padStart(2, '0')}</span>
               <span className="text-gray-300 mx-2">|</span>
-              <span>{client.birthHour.toString().padStart(2, '0')}</span>
+              {client.birthSource?.time.kind==='branch'?<span>{client.birthSource.time.zi==='early'?'早':client.birthSource.time.zi==='late'?'晚':''}{client.birthSource.time.branch}時（時分未知）</span>:<><span>{client.birthHour.toString().padStart(2, '0')}</span>
               <span className="text-gray-300">:</span>
-              <span>{client.birthMinute.toString().padStart(2, '0')}</span>
+              <span>{client.birthSource?.time.kind==='clock'&&client.birthSource.time.minute===null?'??（分鐘未知）':client.birthMinute.toString().padStart(2, '0')}</span></>}
             </div>
             {chartData && (
               <div className="grid grid-cols-1 gap-0 text-[10px] text-gray-400 mt-1 font-mono leading-tight">

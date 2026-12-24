@@ -1,5 +1,8 @@
 import { PrecacheController, PrecacheRoute } from 'workbox-precaching';
 import { registerRoute, NavigationRoute, setCatchHandler } from 'workbox-routing';
+import { CacheFirst } from 'workbox-strategies';
+import { CacheableResponsePlugin } from 'workbox-cacheable-response';
+import { ExpirationPlugin } from 'workbox-expiration';
 
 const VERSION = __APP_VERSION__;
 const CACHE = `dabao-static-${VERSION}`;
@@ -10,6 +13,15 @@ registerRoute(new PrecacheRoute(controller));
 registerRoute(new NavigationRoute(controller.createHandlerBoundToURL('/index.html'), {
   denylist: [/^\/api(?:\/|$)/, /^\/_vercel(?:\/|$)/, /^\/auth(?:\/|$)/, /\.[a-z0-9]+$/i],
 }));
+
+// OCR models are public, same-origin, loaded only on explicit recognition.
+// Never precache these large files or add background refresh/retry mechanisms.
+registerRoute(({ url, request }) => request.method === 'GET' && url.origin === self.location.origin &&
+  /^\/ocr\/(?:worker\.min\.js|core\/tesseract-core[a-z0-9-]*\.wasm(?:\.js)?|lang\/(?:chi_tra|chi_sim|eng)\.traineddata\.gz)$/.test(url.pathname),
+new CacheFirst({ cacheName: 'dabao-public-ocr-v1', plugins: [
+  new CacheableResponsePlugin({ statuses: [200] }),
+  new ExpirationPlugin({ maxEntries: 32, maxAgeSeconds: 31_536_000 }),
+] }));
 
 // No skipWaiting/clients.claim on install or activation, no update interval,
 // no BackgroundSync, and no message that can cause clients to reload.

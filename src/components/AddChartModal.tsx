@@ -6,12 +6,17 @@ import { ZiWeiEngine } from '../logic/engine';
 import { TagSelect } from './TagSelect'; 
 import { ZHI } from '../logic/constants';
 import { birthDatePreview, birthDateToSolar, birthYearToAd, GAN_ZHI_YEARS, getBirthGanZhi, getGanZhiYearCandidates, getLunarBirthMonths, getLunarBirthDayLabel, solarToBirthDate, type BirthCalendar, type BirthEra } from '../logic/birthDate';
+import { ImageImportPanel } from './Exchange/ImageImportPanel';
+import { BRANCHES, exchangeToEngine, validateExchange, type BirthExchange } from '../logic/exchange/model';
+import { draftFromQR, type ImportDraft } from '../logic/exchange/textParser';
 
 interface AddChartModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (client: any, action: AddChartSubmitAction) => Promise<void>;
   editData?: Client | null;
+  loadExistingClients?: () => Promise<Client[]>;
+  initialExchange?: BirthExchange;
 }
 
 export type AddChartSubmitAction = 'save' | 'save-and-open';
@@ -67,8 +72,13 @@ const formatFullDate = (c: Client) => {
     return `${c.birthYear}/${c.birthMonth.toString().padStart(2, '0')}/${c.birthDay.toString().padStart(2, '0')} ${c.birthHour}:${min} (${zhi}時)`;
 };
 
-export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, onSave, editData }) => {
-  const [gender, setGender] = useState<'男' | '女'>('女');
+export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, onSave, editData, initialExchange, loadExistingClients=loadClients }) => {
+  const [gender, setGender] = useState<'男' | '女' | ''>('女');
+  const [precision,setPrecision]=useState<'exact'|'hour'|'branch'>('exact');
+  const [imported,setImported]=useState(false),[reviewed,setReviewed]=useState(false);
+  const [timeBasis,setTimeBasis]=useState<BirthExchange['timeBasis']>('original');
+  const [possibleDuplicates,setPossibleDuplicates]=useState<Client[]>([]);
+  const [pendingSave,setPendingSave]=useState<AddChartSubmitAction|null>(null);
   const [name, setName] = useState('');
   
   const [year, setYear] = useState('');
@@ -139,9 +149,10 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
 
   useEffect(() => {
     if (isOpen) {
+      setImported(false);setReviewed(false);setTimeBasis('original');setPrecision('exact');setPossibleDuplicates([]);setPendingSave(null);
       setCalendar('solar'); setEra('ad'); setIsLeapMonth(false); setSwitchError('');
       setGanZhiText('');
-      loadClients().then(setAllClients);
+      loadExistingClients().then(setAllClients);
       
       if (editData) {
         setName(editData.name);
@@ -151,6 +162,16 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
         setDay(editData.birthDay.toString().padStart(2, '0'));
         setHour(editData.birthHour.toString().padStart(2, '0'));
         setMinute(editData.birthMinute.toString().padStart(2, '0'));
+        if(editData.birthSource){
+          try {const source=validateExchange(editData.birthSource);const t=source.time;
+            const converted=exchangeToEngine(source);
+            if(!Object.entries(converted).every(([k,v])=>editData[k as keyof Client]===v))throw new Error('原始資料不一致');
+            setCalendar(source.date.calendar);setEra('ad');setYear(String(source.date.year));setMonth(String(source.date.month));setDay(String(source.date.day));setIsLeapMonth(source.date.leap);setName(editData.name==='匿名命例'&&source.name===null?'':editData.name);
+            if(source.date.calendar==='lunar')setGanZhiText(getBirthGanZhi(source.date.year));
+            setPrecision(t.kind==='branch'?'branch':t.minute===null?'hour':'exact');
+            if(t.kind==='branch'||t.minute===null)setMinute('');
+          }catch{setImported(true);setReviewed(false);setTimeBasis('unknown');setSwitchError('原始出生資訊需重新核對');}
+        }
         setCategory(editData.type || '客戶');
         setIsFavorite(editData.is_favorite ?? false); 
       } else {
@@ -200,12 +221,22 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
       const selectedValue = e.target.value;
       if (selectedValue !== '') {
           setHour(selectedValue);
-          setMinute('00');
+          setMinute(precision==='exact'?'00':'');
       }
   };
 
-  const handleSubmit = async (action: AddChartSubmitAction) => {
-    if (!name || !year || !month || !day || !hour || !minute) {
+  const handleImportDraft=(draft:ImportDraft,index:number)=>{
+    setImported(true);setReviewed(false);setName(draft.name);setGender(draft.gender||'');setEra('ad');setTimeBasis(draft.timeBasis);
+    const date=draft.dates[index];setCalendar(date?.calendar||'solar');setYear(date?.year?String(date.year):'');setMonth(date?String(date.month):'');setDay(date?String(date.day):'');setIsLeapMonth(date?.leap||false);setGanZhiText(date?.ganZhi||(date?.calendar==='lunar'&&date.year?getBirthGanZhi(date.year):''));
+    const t=draft.time;setPrecision(t?.kind==='branch'?'branch':t?.minute===null?'hour':'exact');
+    setHour(t?.kind==='clock'?String(t.hour):t?.kind==='branch'?(t.branch==='子'?(t.zi==='early'?'00':t.zi==='late'?'23':''):String(BRANCHES.indexOf(t.branch)*2)):'');
+    setMinute(t?.kind==='clock'&&t.minute!==null?String(t.minute):'');
+  };
+  useEffect(() => {
+    if (isOpen && !editData && initialExchange) handleImportDraft(draftFromQR(initialExchange), 0);
+  }, [isOpen, editData, initialExchange]);
+  const handleSubmit = async (action: AddChartSubmitAction, allowDuplicate=false) => {
+    if (!gender || !year || !month || !day || !hour || (precision==='exact'&&!minute)) {
       alert("請填寫完整資訊");
       return;
     }
@@ -213,10 +244,16 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
     setSubmittingAction(action);
 
     try {
+      if(imported&&!reviewed)throw new Error('請先核對圖片與所有出生資料，勾選確認後再儲存');
+      if(timeBasis!=='original')throw new Error('請先改填原始出生時間並確認，不可直接使用校正後時間');
+      const source=validateExchange({format:'dabao.ziwei.birth',version:1,name:name.trim()||null,gender,
+        date:{calendar,year:birthYearToAd(year,era),month:Number(month),day:Number(day),leap:isLeapMonth},
+        time:precision==='branch'?{kind:'branch',branch:BRANCHES[Math.floor((Number(hour)+1)/2)%12],zi:Number(hour)===0?'early':Number(hour)===23?'late':null}:{kind:'clock',hour:Number(hour),minute:precision==='hour'?null:Number(minute)},timeBasis:'original'});
+      const adapted=exchangeToEngine(source);
       const { year: birthYear, month: birthMonth, day: birthDay } = birthDateToSolar(dateInput);
-      const birthHour = parseInt(hour);
-      const birthMinute = parseInt(minute);
-      if (!/^\d+$/.test(hour) || !/^\d+$/.test(minute) || birthHour < 0 || birthHour > 23 || birthMinute < 0 || birthMinute > 59) {
+      const birthHour = adapted.birthHour;
+      const birthMinute = adapted.birthMinute;
+      if (!/^\d+$/.test(hour) || (precision==='exact'&&!/^\d+$/.test(minute)) || birthHour < 0 || birthHour > 23 || birthMinute < 0 || birthMinute > 59) {
         throw new Error('時間請輸入 00–23 時、00–59 分');
       }
 
@@ -228,19 +265,25 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
       
       const clientData = {
         id: editData?.id,
-        name,
+        name: name.trim() || '匿名命例',
         gender,
         birthYear,
         birthMonth,
         birthDay,
         birthHour,
         birthMinute,
+        birthSource:source,
         type: category as any,
         majorStars: majorStarNames,
         is_favorite: isFavorite 
       };
 
       const payload: any = { ...clientData };
+      if(!editData&&!allowDuplicate){
+        const ownClients=await loadExistingClients();
+        const duplicates=ownClients.filter(c=>Object.entries(adapted).every(([k,v])=>c[k as keyof Client]===v));
+        if(duplicates.length){setPossibleDuplicates(duplicates);setPendingSave(action);return;}
+      }
       if (linkTarget) {
           payload.linkRequest = {
               targetId: linkTarget.id,
@@ -278,6 +321,8 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
         </div>
         
         <div className="p-6 space-y-6 overflow-y-auto">
+          {!editData&&(initialExchange?<p className="p-3 rounded-xl bg-blue-50 text-blue-700 text-sm" role="status">已從 QR Code 填入出生資料，請逐項核對後再儲存。尚未新增命盤。</p>:<ImageImportPanel onDraft={handleImportDraft}/>)}
+          {possibleDuplicates.length>0&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2" role="alert"><p className="text-sm font-bold">有相同出生條件的命例，不一定是同一人</p>{possibleDuplicates.slice(0,8).map(c=><div key={c.id} className="text-xs flex justify-between gap-2"><span>{c.name}／{c.gender}</span><button onClick={()=>{onClose();window.location.assign(`/chart/${encodeURIComponent(c.id)}`);}} className="underline text-blue-700">使用既有命例</button></div>)}<button className="text-sm p-2 rounded border border-amber-500" onClick={()=>{setPossibleDuplicates([]);if(pendingSave)void handleSubmit(pendingSave,true);}}>仍建立新命例（不合併或覆蓋）</button><button className="ml-2 text-sm underline" onClick={()=>setPossibleDuplicates([])}>返回核對</button></div>}
           <div className="space-y-2">
             <label className="text-xs font-bold text-gray-500 block">性別</label>
             <div className="flex gap-4">
@@ -289,10 +334,14 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
           <div className="space-y-2">
             <label className="text-xs font-bold text-gray-500 block">姓名</label>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="輸入姓名" className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none transition-all" />
+            <p className="text-xs text-slate-400">姓名可留白，會顯示為匿名命例。</p>
           </div>
 
           <div className="space-y-2 w-full">
             <label className="text-xs font-bold text-gray-500 block">出生日期與時間（24 小時制）</label>
+            <label className="block text-xs text-slate-600">時間精確度 <select aria-label="出生時間精確度" className="border rounded p-1" value={precision} onChange={e=>{const p=e.target.value as typeof precision;setPrecision(p);if(p!=='exact')setMinute('');}}><option value="exact">知道時、分</option><option value="hour">只知道小時，分鐘未知</option><option value="branch">只知道十二時辰</option></select></label>
+            {precision!=='exact'&&<p className="text-xs text-amber-800">{precision==='branch'?'請用時辰選單，子時須確認早子／晚子。':'分鐘請留白。'}僅以代表時間交給既有引擎暫算，原始資料仍保留「未知」，不冒充精確時分。</p>}
+            {timeBasis!=='original'&&<label className="block text-xs text-red-700"><input type="checkbox" onChange={e=>{if(e.target.checked)setTimeBasis('original');}}/> 我已將下方時間改為原始出生時間（非真太陽時／校正後時間）</label>}
             <div className="flex flex-wrap gap-2">
               <div className="inline-flex rounded-lg bg-slate-100 p-1" role="group" aria-label="出生日期曆法">
                 {([['solar', '國曆'], ['lunar', '農曆']] as const).map(([value, label]) => (
@@ -319,7 +368,8 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
                       const selectedEra = selectedYear && selectedYear <= 1911 ? 'ad' : era;
                       setEra(selectedEra);
                       setYear(selectedYear ? String(selectedYear - (selectedEra === 'roc' ? 1911 : 0)) : '');
-                      setMonth(''); setDay(''); setIsLeapMonth(false);
+                      if(!imported){setMonth('');setDay('');setIsLeapMonth(false);}
+                      else if(selectedYear&&month&&day){try{birthDateToSolar({year:String(selectedYear),month,day,calendar:'lunar',era:'ad',leap:isLeapMonth});}catch{setMonth('');setDay('');setIsLeapMonth(false);setSwitchError('選定年份無此農曆日期，請重新選擇月日');}}
                     }} className="mt-1 w-full px-2 py-2 border rounded bg-white text-sm text-gray-900">
                       <option value="">請選年份</option>
                       {ganZhiCandidates.map(value => <option key={value} value={value}>{value} 年（{value > 1911 ? `民國 ${value - 1911}` : `民國前 ${1912 - value}`}）</option>)}
@@ -349,9 +399,9 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
               <input ref={dayRef} type="text" inputMode="numeric" pattern="[0-9]*" value={day} onChange={(e) => handleDateInput(e, setDay, 2, hourRef)} onKeyDown={(e) => handleKeyDown(e, day, monthRef)} placeholder="DD" className="flex-1 min-w-0 px-1 sm:px-2 py-2 text-center border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
               <span className="text-gray-300 shrink-0 mx-0.5">|</span></>}
               {calendar === 'lunar' && <span className="text-xs text-slate-500 shrink-0">時間</span>}
-              <input ref={hourRef} type="text" inputMode="numeric" pattern="[0-9]*" value={hour} onChange={(e) => handleDateInput(e, setHour, 2, minuteRef)} onKeyDown={(e) => handleKeyDown(e, hour, dayRef)} placeholder="hh" className="flex-1 min-w-0 px-1 sm:px-2 py-2 text-center border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
+              <input ref={hourRef} aria-label="出生小時" readOnly={precision==='branch'} type="text" inputMode="numeric" pattern="[0-9]*" value={precision==='branch'?'':hour} onChange={(e) => handleDateInput(e, setHour, 2, minuteRef)} onKeyDown={(e) => handleKeyDown(e, hour, dayRef)} placeholder={precision==='branch'?'選時辰':'hh'} className="flex-1 min-w-0 px-1 sm:px-2 py-2 text-center border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
               <span className="text-gray-400 shrink-0">:</span>
-              <input ref={minuteRef} type="text" inputMode="numeric" pattern="[0-9]*" value={minute} onChange={(e) => handleDateInput(e, setMinute, 2, undefined)} onKeyDown={(e) => handleKeyDown(e, minute, hourRef)} placeholder="mm" className="flex-1 min-w-0 px-1 sm:px-2 py-2 text-center border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
+              <input ref={minuteRef} aria-label="出生分鐘" disabled={precision!=='exact'} type="text" inputMode="numeric" pattern="[0-9]*" value={minute} onChange={(e) => handleDateInput(e, setMinute, 2, undefined)} onKeyDown={(e) => handleKeyDown(e, minute, hourRef)} placeholder={precision==='exact'?'mm':'未知'} className="flex-1 min-w-0 px-1 sm:px-2 py-2 text-center border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
               
               <div className="relative flex-[2.2] min-w-0 ml-1 shrink-0">
                 <select 
@@ -454,7 +504,7 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
           )}
 
         </div>
-        
+        {imported&&<label className="p-3 text-xs text-amber-900 bg-amber-50"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> {initialExchange?'我已核對 QR Code 內容、性別、出生曆法、年月日及時間；所有儲存內容由我確認。':'我已核對原圖、性別、出生曆法、年月日及時間；所有儲存內容由我確認。'}</label>}
         <div className="p-4 bg-gray-50 flex gap-3 shrink-0">
           <button onClick={onClose} disabled={submittingAction !== null} className="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium disabled:opacity-50">取消</button>
           <button

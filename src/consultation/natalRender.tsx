@@ -6,6 +6,7 @@ import { ZiWeiEngine } from '../logic/engine';
 import { ZHI } from '../logic/constants';
 import { getFeaturePermission } from '../logic/permissions';
 import type { Client, UserProfile } from '../db';
+import { validateExchange, exchangeToEngine } from '../logic/exchange/model';
 
 declare const __CONSULTATION_RENDER_VERSION__: string;
 export const rendererRevision = __CONSULTATION_RENDER_VERSION__;
@@ -26,6 +27,11 @@ export function buildNatalSnapshot(row: Record<string, any>) {
   }
   const client: Client = { id: row.id, name: row.name, gender: row.gender, birthYear: year, birthMonth: month,
     birthDay: day, birthHour: hour, birthMinute: minute };
+  if(row.birth_source){
+    const source=validateExchange(row.birth_source),normalized=exchangeToEngine(source);
+    if(!Object.entries(normalized).every(([key,value])=>client[key as keyof Client]===value))throw new Error('Invalid persisted birth precision');
+    client.birthSource=source;
+  }
   const engine = new ZiWeiEngine(year, month, day, hour, minute, client.gender);
   engine.computeLimitStars(-1, -1, -1, -1, false);
   engine.computeSiHua(-1, -1, -1);

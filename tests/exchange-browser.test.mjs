@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import puppeteer from 'puppeteer-core';
+import { writeFile } from 'node:fs/promises';
+import { renderNatalPNG } from '../server/consultationRenderer.mjs';
+const executable=process.env.CONSULTATION_CHROME_EXECUTABLE;
+const root=process.env.EXCHANGE_TEST_ORIGIN;
+test('actual branded QR, compressed footer, worker OCR and import confirmation in isolated browser', {skip:!executable||!root,timeout:180000},async()=>{
+  const natal=await renderNatalPNG({id:'11111111-1111-4111-8111-111111111111',name:'虛構測試甲',gender:'女',birth_year:1985,birth_month:6,birth_day:15,birth_hour:14,birth_minute:30},'exchange-browser-fixture',{CONSULTATION_CHROME_EXECUTABLE:executable});
+  const browser=await puppeteer.launch({executablePath:executable,headless:true,defaultViewport:{width:1100,height:900}});
+  const page=await browser.newPage(),external=[],errors=[],alerts=[],writes=[];
+  page.on('dialog',async d=>{alerts.push(d.message());await d.dismiss();});
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setRequestInterception(true);page.on('request',r=>{const u=r.url();if(!['GET','OPTIONS'].includes(r.method()))writes.push(r.method());if(u.startsWith(root)||/^(data:|blob:|about:)/.test(u))void r.continue();else{external.push(u.split('?')[0]);void r.abort();}});
+  try{
+    await page.goto(root+'/tests/fixtures/exchange.html');await page.waitForFunction(()=>!!window.exchangeTest);
+    const result=await page.evaluate(async(natalData)=>{
+      const t=window.exchangeTest,signal=new AbortController().signal,qr=await t.renderBirthQR(t.client,false);
+      const source=await t.readImageQR(qr,signal);if(source.charts.length!==1)throw new Error('Branded QR failed to decode');
+      const legacy=document.createElement('canvas');await t.QRCode.toCanvas(legacy,t.encodeExchange(t.exchangeFromClient(t.client,false)),{width:600,errorCorrectionLevel:'H'});
+      const legacyResult=await t.readImageQR(legacy,signal);if(legacyResult.charts.length!==1||legacyResult.charts[0].date.year!==1985)throw new Error('Legacy DZ1 image QR failed');
+      const chartImage=new Image();chartImage.src=natalData;await chartImage.decode();const fixture=document.createElement('canvas');fixture.width=chartImage.width;fixture.height=chartImage.height;const ctx=fixture.getContext('2d');ctx.drawImage(chartImage,0,0);
+      const appended=await t.appendBirthQR(fixture.toDataURL('image/png'),[t.client],false);
+      const image=await createImageBitmap(appended),smaller=document.createElement('canvas');smaller.width=image.width;smaller.height=image.height;smaller.getContext('2d').drawImage(image,0,0);image.close();
+      const footer=await t.readImageQR(smaller,signal);
+      const jpeg=await new Promise(r=>smaller.toBlob(r,'image/jpeg',.7)),compressed=await createImageBitmap(jpeg),again=document.createElement('canvas');again.width=Math.round(smaller.width*.75);again.height=Math.round(smaller.height*.75);again.getContext('2d').drawImage(compressed,0,0,again.width,again.height);compressed.close();
+      const degraded=await t.readImageQR(again,signal);
+      const nameCode=await t.renderBirthQR(t.client,true),withName=await t.readImageQR(nameCode,signal);
+      const draft=await t.recognizeBirthImage(qr,signal,()=>{});
+      const pair=await t.appendBirthQR(fixture.toDataURL('image/png'),[t.client,{...t.client,name:'虛構乙',birthYear:1986,birthMonth:7,birthDay:2}],false);
+      const bitmap=await createImageBitmap(pair),pairCanvas=document.createElement('canvas');pairCanvas.width=bitmap.width;pairCanvas.height=bitmap.height;pairCanvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
+      const pairResult=await t.readImageQR(pairCanvas,signal);if(pairResult.charts.length!==2)throw new Error('Multiple chart QR failed');
+      const foreign=document.createElement('canvas');await t.QRCode.toCanvas(foreign,'https://do-not-open.example.invalid',{width:400});const foreignResult=await t.readImageQR(foreign,signal);if(foreignResult.charts.length)throw new Error('Foreign QR accepted');
+      const unsupported=document.createElement('canvas');await t.QRCode.toCanvas(unsupported,'DZ2:abc:12345678',{width:400});const invalidResult=await t.readImageQR(unsupported,signal);if(!invalidResult.errors.length)throw new Error('Unsupported QR was not rejected');
+      window.testQR=qr.toDataURL('image/png');window.testFooter=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(appended);});
+      return {anonymous:source.charts[0].name,footer:footer.charts.length,degraded:degraded.charts.length,name:withName.charts[0]?.name,draft:!!draft.qr};
+    },`data:image/png;base64,${Buffer.from(natal.png).toString('base64')}`);
+    assert.deepEqual(result,{anonymous:null,footer:1,degraded:1,name:'虛構測試甲',draft:true});
+    // Exercise actual image File input; QR recognition must not load OCR resources.
+    const bytes=await page.evaluate(()=>window.testQR.split(',')[1]);
+    await writeFile('/tmp/ziwei-dabao-qr-fictional.png',Buffer.from(bytes,'base64'));
+    await writeFile('/tmp/ziwei-natal-with-qr-fictional.png',Buffer.from(await page.evaluate(()=>window.testFooter.split(',')[1]),'base64'));
+    // Import actions are visible immediately, without an accordion or a second entry click.
+    const uploadSelector='button[data-testid="select-chart-image"]';
+    await page.waitForSelector(uploadSelector,{visible:true});
+    assert.equal(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='圖片／QR Code 辨識匯入')),false);
+    assert.ok(await page.$('input[aria-label="拍照匯入命盤"]'));
+    await page.setViewport({width:430,height:900,isMobile:true,hasTouch:true});
+    const chooserPromise=page.waitForFileChooser();
+    await page.tap(uploadSelector);
+    const chooser=await chooserPromise;
+    await chooser.accept(['/tmp/ziwei-dabao-qr-fictional.png']);
+    await page.waitForSelector('img[alt="待辨識的原始命盤"]');
+    await page.screenshot({path:'/tmp/ziwei-import-direct-upload.png'});
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='開始辨識').click());
+    await page.waitForFunction(()=>document.body.textContent.includes('填入下方命例表單並核對'));
+    assert.equal(await page.evaluate(()=>window.saved.length),0);
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='填入下方命例表單並核對').click());
+    await page.screenshot({path:'/tmp/ziwei-import-confirmation.png'});
+    assert.equal(await page.evaluate(()=>window.saved.length),0);
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='儲存').click());
+    await page.waitForFunction(()=>document.body.textContent.includes('我已核對'));
+    assert.ok(alerts.some(a=>a.includes('核對')));assert.equal(await page.evaluate(()=>window.saved.length),0);
+    await page.evaluate(()=>{window.existingClients=[{...window.exchangeTest.client,id:'22222222-2222-4222-8222-222222222222',name:'虛構另一人'}];});
+    await page.evaluate(()=>{const label=[...document.querySelectorAll('label')].find(l=>l.textContent.includes('我已核對原圖'));label.querySelector('input').click();});
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='儲存').click());
+    await page.waitForFunction(()=>document.body.textContent.includes('有相同出生條件的命例'));
+    assert.equal(await page.evaluate(()=>window.saved.length),0);
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('仍建立新命例')).click());
+    await page.waitForFunction(()=>window.saved.length===1);
+    assert.equal(await page.evaluate(()=>window.saved[0].c.birthSource.name),null);
+    assert.equal(await page.evaluate(()=>window.saved[0].c.birthMinute),30);
+    // Cancel must be immediate, including OCR worker initialization.
+    const cancelled=await page.evaluate(async()=>{const c=new AbortController(),canvas=document.createElement('canvas');canvas.width=canvas.height=10;const p=window.exchangeTest.recognizeOCR(canvas,c.signal,()=>{});c.abort();try{await p;return false;}catch(e){return e.name==='AbortError';}});assert.equal(cancelled,true);
+    await page.setOfflineMode(true);
+    assert.equal(await page.evaluate(async()=>{const t=window.exchangeTest,c=await t.renderBirthQR(t.client,false);return(await t.readImageQR(c,new AbortController().signal)).charts.length;}),1);
+    await page.setOfflineMode(false);
+    // This is real Tesseract WASM OCR, not prewritten recognition text.
+    const ocr=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1600;c.height=450;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#000';ctx.font='64px Arial';ctx.fillText('1985/06/15 14:30',80,150);return window.exchangeTest.recognizeOCR(c,new AbortController().signal,()=>{});});
+    assert.ok(ocr.dates.some(d=>d.year===1985&&d.month===6&&d.day===15),ocr.text);
+    const chinese=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1800;c.height=500;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#000';ctx.font='52px "PingFang TC", sans-serif';ctx.fillText('姓名：虛構測試乙',60,110);ctx.fillText('性別：女',60,220);ctx.fillText('國曆1985年6月15日14時30分',60,330);return window.exchangeTest.recognizeOCR(c,new AbortController().signal,()=>{});});
+    assert.ok(chinese.dates.some(d=>d.year===1985&&d.month===6&&d.day===15),chinese.text);assert.equal(chinese.gender,'女',chinese.text);
+    assert.ok(!external.some(u=>/tessdata|jsdelivr|unpkg|googleapis/.test(u)));
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(writes,[]);
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='QR 分享預覽').click());
+    await page.waitForSelector('img[alt="中央為大寶字樣的命例 QR Code"]');
+    await page.screenshot({path:'/tmp/ziwei-qr-local-ui.png'});
+  }finally{await browser.close();}
+});

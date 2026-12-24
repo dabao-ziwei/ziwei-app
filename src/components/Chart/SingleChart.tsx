@@ -34,6 +34,8 @@ import { WhiteboardOverlay } from '../Whiteboard/WhiteboardOverlay';
 import { exportAndShareWhiteboard } from '../../logic/whiteboardExport';
 import { useWhiteboardMode } from '../../hooks/useWhiteboardMode';
 import { shiftShichen } from '../../logic/shichen';
+import { QRShareModal, ExportOptionsModal, type QRExportOptions } from '../Exchange/QRShareModal';
+import { appendBirthQR, downloadImage } from '../../logic/exchange/qr';
 
 const OFFICIAL_SITE_URL = 'https://www.dabao.life';
 const MOBILE_LIMIT_GUIDE_KEY = 'ziwei_mobile_limit_guide_seen_v2';
@@ -73,6 +75,8 @@ const getDivinationStem = (n: number): number => {
 };
 
 export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, onBack, mode = 'standard' }) => {
+  const [shareQR,setShareQR]=useState(false);
+  const [exportKind,setExportKind]=useState<'screenshot'|'whiteboard'|null>(null);
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -933,10 +937,12 @@ export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, on
         action: '知道了',
       };
 
-  const handleDownload = async () => {
+  const handleDownload = async (options:QRExportOptions) => {
     if (canScreenshot !== 'enabled') return;
     if (!chartRef.current) return;
     try {
+      if(options.appendQR&&isTimeModified)throw new Error('目前為試算時辰，請先回到已儲存的出生時辰再附加 QR Code');
+      await document.fonts.ready;
       const dataUrl = await toPng(chartRef.current, {
         cacheBust: true,
         backgroundColor: '#ffffff',
@@ -946,18 +952,20 @@ export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, on
       let suffix = mode === 'divination' ? '_紫占' : '_本命盤';
       if (isCurrentReverseOn) suffix += '_顛倒';
       link.download = `${client!.name}${suffix}.png`;
-      link.href = dataUrl;
-      link.click();
+      if(options.appendQR)downloadImage(await appendBirthQR(dataUrl,[client!],options.includeName),link.download);
+      else {link.href = dataUrl;link.click();}
     } catch (err) {
       console.error('Download failed:', err);
+      throw err;
     }
   };
 
-  const handleWhiteboardExport = async () => {
+  const handleWhiteboardExport = async (options:QRExportOptions) => {
     if (!whiteboardCaptureRef.current) return;
     let suffix = mode === 'divination' ? '_紫占' : '_本命盤';
     if (isCurrentReverseOn) suffix += '_顛倒';
-    await exportAndShareWhiteboard(whiteboardCaptureRef.current, `${client!.name}${suffix}_白板紀錄.png`);
+    if(options.appendQR&&isTimeModified)throw new Error('目前為試算時辰，請先回到已儲存的出生時辰再附加 QR Code');
+    await exportAndShareWhiteboard(whiteboardCaptureRef.current, `${client!.name}${suffix}_白板紀錄.png`,options.appendQR?b=>appendBirthQR(b,[client!],options.includeName):undefined);
   };
 
   if (loading || !client || !baseChartData || !baseEngine || !chartData) {
@@ -970,6 +978,8 @@ export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, on
 
   return (
     <div className="flex flex-col h-[100dvh] w-full bg-slate-100 overflow-hidden relative">
+      {shareQR&&<QRShareModal client={client} onClose={()=>setShareQR(false)}/>}
+      {exportKind&&<ExportOptionsModal onClose={()=>setExportKind(null)} onExport={exportKind==='screenshot'?handleDownload:handleWhiteboardExport}/>}
       <div className="flex justify-between items-center px-4 py-2 bg-white border-b border-gray-200 shadow-sm shrink-0 z-50 h-[56px]">
         <button
           onClick={handleBack}
@@ -1082,9 +1092,10 @@ export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, on
                 </button>
               ))}
 
+            {!client.id.startsWith('temp-')&&<button onClick={()=>setShareQR(true)} aria-label="命例分享 QR Code" className="px-3 py-1.5 rounded-lg border border-blue-200 text-blue-700 text-sm font-bold">命例 QR</button>}
             {canScreenshot !== 'hidden' && isCleanState && (
               <button
-                onClick={handleDownload}
+                onClick={()=>setExportKind('screenshot')}
                 disabled={canScreenshot === 'disabled'}
                 className={`bg-white text-gray-700 px-3 py-1.5 rounded-lg border border-gray-300 hover:bg-gray-50 flex items-center gap-1.5 transition-all text-sm font-bold shadow-sm ${
                   canScreenshot === 'disabled' ? 'opacity-50 cursor-not-allowed' : ''
@@ -1353,7 +1364,7 @@ export const SingleChart: React.FC<SingleChartProps> = ({ client: propClient, on
           storageKey={whiteboardStorageKey}
           chartSurfaceRef={chartRef}
           onDone={finishWhiteboard}
-          onExport={handleWhiteboardExport}
+          onExport={async()=>setExportKind('whiteboard')}
         />
       )}
       </div>

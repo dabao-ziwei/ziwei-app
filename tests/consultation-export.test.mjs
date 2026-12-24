@@ -9,6 +9,18 @@ const bundle = buildSync({entryPoints:['src/consultation/natalRender.tsx'],bundl
 const mod={exports:{}};
 new Function('require','module','exports',bundle.outputFiles[0].text)(createRequire(import.meta.url),mod,mod.exports);
 const {buildNatalSnapshot,buildNatalHTML,canExportProfile}=mod.exports;
+test('pure natal PNG preserves unknown-minute provenance without exposing unrelated fields',()=>{
+  const source={format:'dabao.ziwei.birth',version:1,name:null,gender:'男',date:{calendar:'solar',year:1979,month:9,day:26,leap:false},time:{kind:'clock',hour:18,minute:null},timeBasis:'original'};
+  const r={id:'11111111-1111-4111-8111-111111111111',name:'虛構精度測試',gender:'男',birth_year:1979,birth_month:9,birth_day:26,birth_hour:18,birth_minute:0,birth_source:source,notes:'PRIVATE_CONTACT'};
+  const snapshot=buildNatalSnapshot(r);assert.equal(snapshot.client.birthSource.time.minute,null);
+  const html=buildNatalHTML(r,'');assert.ok(html.includes('分鐘未知'));assert.ok(!html.includes('PRIVATE_CONTACT'));
+  assert.throws(()=>buildNatalSnapshot({...r,birth_minute:30}),/precision/);
+});
+test('API revision includes original precision but metadata never returns private source/notes',()=>{
+  const r={id:'11111111-1111-4111-8111-111111111111',name:'虛構',gender:'女',birth_year:1985,birth_month:6,birth_day:15,birth_hour:14,birth_minute:0,notes:'PRIVATE_CONTACT'};
+  const original=chartMetadata(r,true),withSource=chartMetadata({...r,birth_source:{time:{kind:'clock',hour:14,minute:null}}},true);
+  assert.notEqual(original.source_revision,withSource.source_revision);assert.ok(!JSON.stringify(withSource).includes('PRIVATE_CONTACT'));assert.ok(!('birth_source' in withSource));
+});
 test('cold Vite config bundling never imports not-yet-generated renderer assets',()=>{
   const config = buildSync({entryPoints:['server/consultationExportDev.mjs'],bundle:true,write:false,
     platform:'node',format:'esm',packages:'external',metafile:true});
