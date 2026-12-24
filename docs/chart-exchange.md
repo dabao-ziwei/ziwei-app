@@ -8,6 +8,8 @@
 
 本機隔離沙盒只透過明確測試指令啟動，不是正式 API，不會把假會員後端接到正式網站。`public/ocr` 於建置從已鎖定套件準備，排除 PWA 首次 precache。正式 QR 使用開啟該頁的 HTTPS origin，不採用本機區網網址；測試站先前產生的 QR 仍只適用該測試站，正式分享請重新產生。
 
+Vercel 保留原有 cache headers 與 API／遺失資源排除，只在 SPA 明確白名單新增 `/import-chart` → `/index.html`。未使用全域 fallback，避免遺失 JS、未知 API 被回成 HTML。真實 Vercel route transformer 測試涵蓋相機匯入路由。
+
 回滾：重新指派先前正式部署（`44f9061`／Vercel `GwheUDd5pXabSi37MbYLnkVDnCmY`），保留新增的 nullable 欄位及已保存的原始出生資料；不要 DROP 欄位、刪命盤、清除會員瀏覽器資料或撤回 PWA 安全修正。
 
 ## iPhone 相機掃碼開啟網站（2026-12-24，本機測試）

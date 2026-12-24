@@ -11,4 +11,6 @@ test('actual Vercel route transformer validates cache rules and missing-asset/AP
   assert.equal(headers('/sw.js')['Cache-Control'],'public, max-age=0, must-revalidate');
   for(const path of ['/api/missing','/assets/missing-12345678.js','/sw-missing.js'])assert.equal(routes.some(r=>r.dest&&new RegExp(r.src).test(path)),false);
   assert.ok(routes.some(r=>r.dest&&new RegExp(r.src).test('/chart/11111111-1111-4111-8111-111111111111')));
+  assert.ok(routes.some(r=>r.dest==='/index.html'&&new RegExp(r.src).test('/import-chart')));
+  assert.equal(routes.some(r=>r.dest&&new RegExp(r.src).test('/import-chart/unknown')),false);
 });

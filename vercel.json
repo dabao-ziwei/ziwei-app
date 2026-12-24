@@ -19,6 +19,7 @@
     "rewrites": [
       { "source": "/login", "destination": "/index.html" },
       { "source": "/list", "destination": "/index.html" },
+      { "source": "/import-chart", "destination": "/index.html" },
       { "source": "/chart/:id", "destination": "/index.html" },
       { "source": "/lucky", "destination": "/index.html" },
       { "source": "/booking", "destination": "/index.html" },
