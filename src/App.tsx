@@ -1,7 +1,9 @@
 // FILE: src/App.tsx
 import { LegalPage } from './pages/LegalPage';
 import { useState, useEffect } from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { QRImportPage } from './pages/QRImportPage';
+import { IMPORT_PATH } from './logic/exchange/link';
 import { GuardedNavigate } from './components/GuardedNavigate';
 import { takeReturnPath } from './logic/authSafety';
 import { ChartBoard } from './components/ChartBoard';
@@ -35,6 +37,7 @@ function App() {
   const [sessionError, setSessionError] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -53,7 +56,7 @@ function App() {
       
       if (session) {
         const redirectTarget = takeReturnPath(sessionStorage);
-        if (redirectTarget) {
+        if (redirectTarget && window.location.pathname !== IMPORT_PATH) {
           navigate(redirectTarget);
         }
       }
@@ -73,7 +76,7 @@ function App() {
       
       if (event === 'SIGNED_IN' && newSession) {
         const redirectTarget = takeReturnPath(sessionStorage);
-        if (redirectTarget) {
+        if (redirectTarget && window.location.pathname !== IMPORT_PATH) {
           setTimeout(() => navigate(redirectTarget), 100);
         }
       }
@@ -100,6 +103,8 @@ function App() {
       
       setIsModalOpen(false);
       setEditingClient(null);
+      // QR imports must appear immediately even if Realtime is unavailable.
+      window.dispatchEvent(new Event('clients-updated'));
 
       if (savedId && action === 'save-and-open') {
         navigate(`/chart/${savedId}`);
@@ -121,10 +126,10 @@ function App() {
 
   return (
     <PasswordResetGate session={session}>
-      <SpeedInsights />
-      <Analytics />
+      {location.pathname !== IMPORT_PATH && <><SpeedInsights /><Analytics /></>}
       
       <Routes>
+        <Route path={IMPORT_PATH} element={<QRImportPage key={location.key + location.hash} hasSession={Boolean(session)} onSave={handleSaveClient} />} />
         <Route path="/login" element={!session ? <Auth /> : <GuardedNavigate to="/" reason="already-signed-in" />} />
         
         {/* ========================================== */}

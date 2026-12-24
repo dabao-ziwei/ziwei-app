@@ -3,7 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OWNER = '198a5af8-ea33-42bd-b810-422216a935e0';
-const COLUMNS = 'id,name,gender,birth_year,birth_month,birth_day,birth_hour,birth_minute,type,created_at';
+// Read through the same JWT/RLS. '*' tolerates databases before the optional
+// birth_source migration; response metadata still uses its explicit allowlist.
+const COLUMNS = '*';
 export class ExportError extends Error {
   constructor(status, code, message, extra = {}) { super(message); Object.assign(this, { status, code, extra }); }
 }
@@ -13,7 +15,7 @@ export function chartMetadata(row, canExport) {
   const birth = { calendar: 'gregorian', year: row.birth_year, month: row.birth_month, day: row.birth_day, hour: row.birth_hour, minute: row.birth_minute };
   const identity = { chart_id: row.id, name: row.name, gender: row.gender, birth };
   return { ...identity, category: row.type || null, created_at: row.created_at || null,
-    source_revision: hash(JSON.stringify(identity)), can_export: canExport };
+    source_revision: hash(JSON.stringify({...identity,...(row.birth_source?{birth_source:row.birth_source}:{})})), can_export: canExport };
 }
 export function assertPublicKey(key) {
   if (key?.startsWith('sb_publishable_')) return;

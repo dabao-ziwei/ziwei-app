@@ -15,7 +15,7 @@ for (const font of fonts) {
   const bytes = await readFile(path.join(fontRoot, font));
   fontCSS = fontCSS.replaceAll(font, `data:font/woff2;base64,${bytes.toString('base64')}`);
 }
-const sourceFiles = ['src/consultation/natalRender.tsx','src/logic/engine.ts','src/logic/constants.ts',
+const sourceFiles = ['src/consultation/natalRender.tsx','src/logic/engine.ts','src/logic/constants.ts','src/logic/exchange/model.ts','src/logic/birthDate.ts',
   'src/components/Chart/PalaceGrid.tsx','src/components/PalaceCard.tsx','src/components/CenterInfoBoard.tsx','package-lock.json'];
 const digest = createHash('sha256');
 for (const file of sourceFiles) digest.update(await readFile(file));

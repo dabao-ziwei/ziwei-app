@@ -29,7 +29,8 @@ const renderBlob = async (node: HTMLElement, pixelRatio: number): Promise<Blob> 
 
 export const exportAndShareWhiteboard = async (
   node: HTMLElement,
-  filename: string
+  filename: string,
+  transform?: (image:Blob)=>Promise<Blob>
 ): Promise<WhiteboardExportResult> => {
   if ('fonts' in document) await document.fonts.ready;
   await nextPaint();
@@ -45,6 +46,7 @@ export const exportAndShareWhiteboard = async (
     blob = await renderBlob(node, 1);
   }
 
+  if(transform)blob=await transform(blob);
   const file = new File([blob], filename, { type: 'image/png' });
   const shareData = { files: [file] };
 

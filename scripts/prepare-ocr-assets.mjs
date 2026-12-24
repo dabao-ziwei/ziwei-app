@@ -1,0 +1,13 @@
+import { mkdir,copyFile,readdir,writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+const root='public/ocr';
+await mkdir(join(root,'core'),{recursive:true});await mkdir(join(root,'lang'),{recursive:true});
+await copyFile('node_modules/tesseract.js/dist/worker.min.js',join(root,'worker.min.js'));
+for(const file of await readdir('node_modules/tesseract.js-core'))if(/\.wasm(?:\.js)?$/.test(file))await copyFile(join('node_modules/tesseract.js-core',file),join(root,'core',file));
+for(const lang of ['chi_tra','chi_sim','eng'])await copyFile(`node_modules/@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`,join(root,'lang',`${lang}.traineddata.gz`));
+await copyFile('node_modules/tesseract.js-core/LICENSE',join(root,'Tesseract-APACHE-LICENSE.txt'));
+await copyFile('node_modules/tesseract.js/LICENSE.md',join(root,'TesseractJS-APACHE-LICENSE.txt'));
+await copyFile('node_modules/qrcode/license',join(root,'QRCode-MIT-LICENSE.txt'));
+await copyFile('node_modules/jsqr/LICENSE',join(root,'jsQR-APACHE-LICENSE.txt'));
+await writeFile(join(root,'NOTICE.txt'),'Tesseract.js and Tesseract.js-core: Apache-2.0. @tesseract.js-data npm package metadata: MIT; original Tesseract traineddata: Apache-2.0 (https://github.com/tesseract-ocr/tessdata_best). qrcode: MIT; jsQR: Apache-2.0. Local static assets only. No images are uploaded.\n');
+console.log('Local OCR assets prepared: worker, WASM and chi_tra / chi_sim / eng traineddata.');

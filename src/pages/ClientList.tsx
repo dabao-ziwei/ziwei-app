@@ -13,6 +13,7 @@ import { ZiWeiEngine } from '../logic/engine';
 import { getFeaturePermission, isOwner } from '../logic/permissions';
 import { usePermissionRefresh } from '../hooks/usePermissionRefresh';
 import { isClientEmailSearch, matchesClientSearch, matchesClientOwnership, getClientListCategory } from '../logic/clientSearch';
+import { birthTimeLabel } from '../logic/exchange/model';
 
 const CATEGORIES = ["我", "家人", "朋友", "客戶", "學員", "VIP", "名人", "其他", "紫占"];
 const MAJOR_STARS = ['紫微', '天機', '太陽', '武曲', '天同', '廉貞', '天府', '太陰', '貪狼', '巨門', '天相', '天梁', '七殺', '破軍'];
@@ -158,7 +159,8 @@ export const ClientList: React.FC<ClientListProps> = ({ onAdd, onEdit }) => {
         .subscribe();
     const onPermissionsUpdated = () => { refreshData(); };
     window.addEventListener('permissions-updated', onPermissionsUpdated);
-    return () => { supabase.removeChannel(channel); window.removeEventListener('permissions-updated', onPermissionsUpdated); };
+    window.addEventListener('clients-updated', onPermissionsUpdated);
+    return () => { supabase.removeChannel(channel); window.removeEventListener('permissions-updated', onPermissionsUpdated); window.removeEventListener('clients-updated', onPermissionsUpdated); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); 
 
@@ -302,6 +304,7 @@ export const ClientList: React.FC<ClientListProps> = ({ onAdd, onEdit }) => {
                 </>
             )}
             <div className="flex items-center gap-2">
+                <button onClick={onAdd} disabled={isOverQuota && userProfile?.role !== 'admin'} className="px-3 py-2 rounded-xl border border-blue-200 text-blue-700 text-xs disabled:opacity-40">圖片／QR 匯入</button>
                 <span className={`text-xs font-bold font-mono hidden sm:inline ${isOverQuota ? 'text-red-500' : 'text-slate-400'}`}>{quotaDisplay}</span>
                 <button onClick={onAdd} disabled={isOverQuota && userProfile?.role !== 'admin'} className={`px-4 py-2.5 rounded-xl shadow-lg transition-all flex items-center gap-2 font-bold text-sm ${isOverQuota && userProfile?.role !== 'admin' ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-200'}`}><Plus size={18} /><span className="hidden sm:inline">新增</span></button>
             </div>
@@ -376,7 +379,7 @@ export const ClientList: React.FC<ClientListProps> = ({ onAdd, onEdit }) => {
                                 <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-white text-sm font-bold shadow-sm shrink-0 ${isZ?'bg-gradient-to-br from-purple-500 to-indigo-600':(c.gender==='男'?'bg-gradient-to-br from-blue-400 to-blue-600':'bg-gradient-to-br from-pink-400 to-pink-600')}`}>{isZ?<Sparkles size={16}/>:c.gender}</div>
                                 <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 flex-1 min-w-0">
                                     <div className="flex items-center gap-2"><span className="font-bold text-base sm:text-lg text-slate-700 truncate max-w-[120px] sm:max-w-none">{c.name}</span>{c.majorStars && (<span className="text-[10px] sm:text-[11px] font-medium text-purple-600 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-100 whitespace-nowrap">{c.majorStars}</span>)}</div>
-                                    <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 font-mono"><span className="hidden sm:inline text-slate-300">|</span><span className="whitespace-nowrap">{c.birthYear}.{c.birthMonth}.{c.birthDay}</span><span className="text-slate-300">|</span><span className="whitespace-nowrap">{getTimeDisplay(c.birthHour, c.birthMinute)}</span></div>
+                                    <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 font-mono"><span className="hidden sm:inline text-slate-300">|</span><span className="whitespace-nowrap">{c.birthYear}.{c.birthMonth}.{c.birthDay}</span><span className="text-slate-300">|</span><span className="whitespace-nowrap">{c.birthSource?birthTimeLabel(c.birthSource):getTimeDisplay(c.birthHour, c.birthMinute)}</span></div>
                                 </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">

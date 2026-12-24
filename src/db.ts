@@ -1,5 +1,6 @@
 // FILE: src/db.ts
 import { supabase } from './supabase'; 
+import { validateExchange, exchangeToEngine, type BirthExchange } from './logic/exchange/model';
 export { supabase };
 
 import type { UserFeatures } from './logic/permissions';
@@ -53,6 +54,7 @@ export interface Client {
   birthDay: number;
   birthHour: number;
   birthMinute: number;
+  birthSource?: BirthExchange | null;
   created_at?: string;
   type?: string; 
   majorStars?: string;
@@ -179,6 +181,7 @@ export const updateFeatureConfig = async (config: Partial<FeatureConfig>) => {
 
 // --- Client CRUD ---
 const mapClientToEntity = (data: any): Client => ({
+    birthSource:data.birth_source ?? null,
     id: data.id, user_id: data.user_id, name: data.name, gender: data.gender, birthYear: data.birth_year ?? data.birthYear, birthMonth: data.birth_month ?? data.birthMonth, birthDay: data.birth_day ?? data.birthDay, birthHour: data.birth_hour ?? data.birthHour, birthMinute: data.birth_minute ?? data.birthMinute, type: data.type, majorStars: data.major_stars, is_favorite: data.is_favorite ?? false
 });
 
@@ -240,6 +243,10 @@ export const getClient = async (id: string): Promise<Client | null> => {
 };
 
 export const saveClient = async (clientData: any): Promise<string | null> => {
+    if(clientData.birthSource){
+      clientData={...clientData,birthSource:validateExchange(clientData.birthSource)};
+      if(!Object.entries(exchangeToEngine(clientData.birthSource)).every(([k,v])=>clientData[k]===v))throw new Error('原始出生資料與排盤資料不一致，請重新核對');
+    }
     if (clientData.id && !clientData.id.toString().startsWith('temp-') && clientData.id !== '') {
         const dbPayload: any = {};
         if (clientData.name) dbPayload.name = clientData.name;
@@ -249,17 +256,20 @@ export const saveClient = async (clientData: any): Promise<string | null> => {
         if (clientData.birthDay !== undefined) dbPayload.birth_day = clientData.birthDay;
         if (clientData.birthHour !== undefined) dbPayload.birth_hour = clientData.birthHour;
         if (clientData.birthMinute !== undefined) dbPayload.birth_minute = clientData.birthMinute;
+        if (clientData.birthSource !== undefined) dbPayload.birth_source = clientData.birthSource;
         if (clientData.type) dbPayload.type = clientData.type;
         if (clientData.majorStars) dbPayload.major_stars = clientData.majorStars;
         if (clientData.is_favorite !== undefined) dbPayload.is_favorite = clientData.is_favorite;
         const { error } = await supabase.from('clients').update(dbPayload).eq('id', clientData.id);
+        if(error)throw new Error(error.code==='PGRST204'?'資料庫尚未啟用命例交換欄位，請由管理者先套用 migration；本次未儲存':'命盤儲存失敗，請確認連線與權限後重試；輸入內容仍保留');
         return !error ? clientData.id : null;
     } else {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return null;
         const dbPayload = { user_id: user.id, name: clientData.name, gender: clientData.gender, birth_year: clientData.birthYear, birth_month: clientData.birthMonth, birth_day: clientData.birthDay, birth_hour: clientData.birthHour, birth_minute: clientData.birthMinute, type: clientData.type, major_stars: clientData.majorStars, is_favorite: clientData.is_favorite ?? false };
-        const { data, error } = await supabase.from('clients').insert(dbPayload).select().single();
-        if (error) throw error;
+        const { data, error } = await supabase.from('clients').insert({...dbPayload,...(clientData.birthSource!==undefined?{birth_source:clientData.birthSource}:{})}).select().single();
+        if(error?.code==='PGRST204')throw new Error('資料庫尚未啟用命例交換欄位，請由管理者先套用 migration；本次未儲存');
+        if (error) throw new Error('命盤儲存失敗，請確認連線與權限後重試；輸入內容仍保留');
         return data.id;
     }
 };

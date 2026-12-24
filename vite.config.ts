@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => ({
       
       // [新增] workbox 設定：調高快取檔案大小限制
       injectManifest: {
+        globIgnores: ['**/ocr/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024, // 設定為 4MB (預設是 2MB)
       },
 
