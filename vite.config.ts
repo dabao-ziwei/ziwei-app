@@ -3,19 +3,27 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { temporaryPasswordDev } from './server/temporaryPasswordDev.mjs'
 import { consultationExportDev } from './server/consultationExportDev.mjs'
+// @ts-expect-error local build utility has no runtime browser dependency
+import { pwaVersion } from './scripts/pwa-version.mjs'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
+  define: { __APP_VERSION__: JSON.stringify(pwaVersion(process.cwd())) },
   plugins: [
     react(),
+    { name: 'dabao-build-marker', transformIndexHtml: html => html.replace('</head>', `<meta name="dabao-build" content="${pwaVersion(process.cwd())}"></head>`) },
     temporaryPasswordDev(loadEnv(mode, process.cwd(), '')),
     consultationExportDev(loadEnv(mode, process.cwd(), '')),
     VitePWA({
-      registerType: 'autoUpdate',
+      strategies: 'injectManifest',
+      srcDir: 'src/pwa',
+      filename: 'sw.js',
+      injectRegister: false,
+      registerType: 'prompt',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       
       // [新增] workbox 設定：調高快取檔案大小限制
-      workbox: {
+      injectManifest: {
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024, // 設定為 4MB (預設是 2MB)
       },
 

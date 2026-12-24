@@ -63,7 +63,8 @@ afterEach(async()=>{
 async function mount() {
   globalThis.window=Object.assign(new EventTarget(),{setTimeout,clearTimeout,matchMedia:()=>({matches:true})});
   globalThis.document={documentElement:{}};
-  globalThis.sessionStorage={getItem:()=>null,removeItem:()=>{}};
+  const storage=new Map();
+  globalThis.sessionStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
   driver={session:session(),requests:[],mounts:0,unmounts:0,layoutMounts:0};
   driver.supabase={
     auth:{ getSession:async()=>({data:{session:driver.session}}),onAuthStateChange:callback=>{
@@ -147,14 +148,14 @@ test('initial check failure cannot mount a chart without previous authorization'
   assert.equal(driver.mounts,0); assert.equal(renderer.root.findAllByType('chart-probe').length,0);
   assert.ok(renderer.root.findByProps({role:'alert'}));
 });
-test('overlapping focus checks ignore stale responses and preserve the writing session',async()=>{
+test('burst focus checks are coalesced and preserve the writing session',async()=>{
   await mount(); await prepareChart();
   await act(async()=>window.dispatchEvent(new Event('focus')));
   const stale=driver.requests.at(-1);
+  const count=driver.requests.length;
   await act(async()=>window.dispatchEvent(new Event('focus')));
-  assert.ok(stale.signal.aborted); unchanged();
-  await resolve(stale,{state:'complete',fresh_session:false}); unchanged();
-  await resolve(); unchanged();
+  assert.equal(driver.requests.length,count);assert.equal(stale.signal.aborted,false); unchanged();
+  await resolve(stale); unchanged();
 });
 test('confirmed mandatory password reset still removes chart and forces the password form',async()=>{
   await mount(); await prepareChart();

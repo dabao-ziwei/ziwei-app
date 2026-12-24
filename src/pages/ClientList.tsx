@@ -318,6 +318,7 @@ export const ClientList: React.FC<ClientListProps> = ({ onAdd, onEdit }) => {
                 <input
                     type="text"
                     placeholder="輸入姓名、Email、年份或主星組合即時搜尋..."
+                    data-pwa-transient="true"
                     className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500 transition-all text-slate-700 shadow-sm"
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value)}

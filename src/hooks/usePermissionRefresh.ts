@@ -5,13 +5,18 @@ import { getMyProfile, type UserProfile } from '../db';
 export function usePermissionRefresh(onProfile: (profile: UserProfile | null) => void) {
   useEffect(() => {
     let active = true;
-    const refresh = () => {
+    let pending = false;
+    let lastCheck = -Infinity;
+    const refresh = (event?: Event) => {
       if (document.visibilityState === 'hidden') return;
+      if (pending || (event?.type !== 'permissions-updated' && Date.now() - lastCheck < 30_000)) return;
+      pending = true;
+      lastCheck = Date.now();
       getMyProfile().then(profile => {
         if (active) onProfile(profile);
       }).catch(() => {
         if (active) onProfile(null);
-      });
+      }).finally(() => { pending = false; });
     };
     window.addEventListener('focus', refresh);
     window.addEventListener('permissions-updated', refresh);
