@@ -17,6 +17,7 @@ for(const engine of ['chromium','webkit']){
           assert.equal(await page.getByRole('dialog',{name:'QR Code 匯入',exact:true}).count(),0);
           assert.equal(await page.locator('input[type=file]').count(),0);
           await page.getByPlaceholder('輸入姓名',{exact:true}).fill('手動內容不可消失');
+          assert.equal(await page.getByPlaceholder('輸入姓名',{exact:true}).inputValue(),'手動內容不可消失');
           const footer=page.getByTestId('chart-save-actions');
           assert.equal(await footer.getByRole('button').count(),4);
           for(const button of await footer.getByRole('button').all()){
@@ -25,6 +26,7 @@ for(const engine of ['chromium','webkit']){
           if(width===390)await page.screenshot({path:`.test-artifacts/results/import-sheet-${engine}-manual.png`});
           await page.getByRole('button',{name:'QR Code',exact:true}).click();
           const dialog=page.getByRole('dialog',{name:'QR Code 匯入',exact:true});await dialog.waitFor();
+          assert.equal(await page.locator('input[placeholder="輸入姓名"]').inputValue(),'手動內容不可消失');
           assert.equal(await dialog.getByRole('button').count(),4);
           assert.equal(await page.locator('video').count(),0);
           assert.equal(await dialog.getByLabel('拍照匯入命盤').getAttribute('capture'),'environment');

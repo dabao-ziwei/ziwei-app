@@ -1,5 +1,5 @@
 // FILE: src/components/AddChartModal.tsx
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { X, Loader2, Link as LinkIcon, Search, Clock, Star } from 'lucide-react'; 
 import { loadClients, type Client } from '../db';
 import { ZiWeiEngine } from '../logic/engine';
@@ -150,7 +150,7 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
   const hourRef = useRef<HTMLInputElement>(null);
   const minuteRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isOpen) {
       setIsImportOpen(false);
       setImported(false);setReviewed(false);setTimeBasis('original');setPrecision('exact');setPossibleDuplicates([]);setPendingSave(null);
@@ -191,7 +191,9 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
         setLinkTarget(null);
         setLinkType('配偶');
       }
-      setTimeout(() => yearRef.current?.focus(), 100);
+      // Initialize before interaction; no delayed focus that can steal typed input.
+      // Touch devices keep the keyboard closed until the user chooses a field.
+      if (window.matchMedia('(pointer:fine)').matches) yearRef.current?.focus({preventScroll:true});
     }
   }, [isOpen, editData]);
 
@@ -236,7 +238,7 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
     setHour(t?.kind==='clock'?String(t.hour):t?.kind==='branch'?(t.branch==='子'?(t.zi==='early'?'00':t.zi==='late'?'23':''):String(BRANCHES.indexOf(t.branch)*2)):'');
     setMinute(t?.kind==='clock'&&t.minute!==null?String(t.minute):'');
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isOpen && !editData && initialExchange) handleImportDraft(draftFromQR(initialExchange), 0);
   }, [isOpen, editData, initialExchange]);
   const handleSubmit = async (action: AddChartSubmitAction, allowDuplicate=false) => {
