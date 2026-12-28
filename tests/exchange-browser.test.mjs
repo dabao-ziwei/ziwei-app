@@ -7,7 +7,7 @@ const executable=process.env.CONSULTATION_CHROME_EXECUTABLE;
 const root=process.env.EXCHANGE_TEST_ORIGIN;
 test('actual branded QR, compressed footer, worker OCR and import confirmation in isolated browser', {skip:!executable||!root,timeout:180000},async()=>{
   const natal=await renderNatalPNG({id:'11111111-1111-4111-8111-111111111111',name:'虛構測試甲',gender:'女',birth_year:1985,birth_month:6,birth_day:15,birth_hour:14,birth_minute:30},'exchange-browser-fixture',{CONSULTATION_CHROME_EXECUTABLE:executable});
-  const browser=await puppeteer.launch({executablePath:executable,headless:true,defaultViewport:{width:1100,height:900}});
+  const browser=await puppeteer.launch({executablePath:executable,headless:true,defaultViewport:{width:430,height:900,isMobile:true,hasTouch:true}});
   const page=await browser.newPage(),external=[],errors=[],alerts=[],writes=[];
   page.on('dialog',async d=>{alerts.push(d.message());await d.dismiss();});
   page.on('pageerror',e=>errors.push(e.message));
@@ -40,8 +40,10 @@ test('actual branded QR, compressed footer, worker OCR and import confirmation i
     const bytes=await page.evaluate(()=>window.testQR.split(',')[1]);
     await writeFile('/tmp/ziwei-dabao-qr-fictional.png',Buffer.from(bytes,'base64'));
     await writeFile('/tmp/ziwei-natal-with-qr-fictional.png',Buffer.from(await page.evaluate(()=>window.testFooter.split(',')[1]),'base64'));
-    // Import actions are visible immediately, without an accordion or a second entry click.
+    // Manual entry is primary; the footer QR button opens the source chooser.
     const uploadSelector='button[data-testid="select-chart-image"]';
+    assert.equal(await page.$(uploadSelector),null);
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='QR Code').click());
     await page.waitForSelector(uploadSelector,{visible:true});
     assert.equal(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='圖片／QR Code 辨識匯入')),false);
     assert.ok(await page.$('input[aria-label="拍照匯入命盤"]'));
@@ -53,9 +55,9 @@ test('actual branded QR, compressed footer, worker OCR and import confirmation i
     await page.waitForSelector('img[alt="待辨識的原始命盤"]');
     await page.screenshot({path:'/tmp/ziwei-import-direct-upload.png'});
     await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='開始辨識').click());
-    await page.waitForFunction(()=>document.body.textContent.includes('填入下方命例表單並核對'));
+    await page.waitForFunction(()=>document.body.textContent.includes('填入命盤表單並核對'));
     assert.equal(await page.evaluate(()=>window.saved.length),0);
-    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='填入下方命例表單並核對').click());
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='填入命盤表單並核對').click());
     await page.screenshot({path:'/tmp/ziwei-import-confirmation.png'});
     assert.equal(await page.evaluate(()=>window.saved.length),0);
     await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='儲存').click());

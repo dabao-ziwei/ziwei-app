@@ -37,11 +37,13 @@ test('full local app: branded QR download, direct image chooser, review, duplica
       await page.getByRole('button', { name: '列表', exact: true }).click();
       await page.getByRole('button', { name: '圖片／QR 匯入', exact: true }).click();
       assert.equal(await page.locator('[data-pwa-editing="true"]').count(), 1);
-      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '選擇命盤圖片／QR Code', exact: true }).click()]);
+      assert.equal(await page.getByRole('dialog',{name:'QR Code 匯入',exact:true}).count(),0);
+      await page.getByRole('button',{name:'QR Code',exact:true}).click();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('select-chart-image').click()]);
       await chooser.setFiles({ name: 'fictional-qr.png', mimeType: 'image/png', buffer: await readFile(imagePath) });
       await page.getByRole('button', { name: '開始辨識', exact: true }).click();
       await page.getByText('辨識結果需核對，尚未儲存', { exact: true }).waitFor();
-      await page.getByRole('button', { name: '填入下方命例表單並核對', exact: true }).click();
+      await page.getByRole('button', { name: '填入命盤表單並核對', exact: true }).click();
       assert.equal(await page.getByPlaceholder('YYYY', { exact: true }).inputValue(), '1990');
       await page.getByPlaceholder('輸入姓名', { exact: true }).fill('本機 QR 匯入驗收');
       const initial = JSON.parse(await readFile(sandbox.dataPath)); assert.equal(initial.clients.length, 2);

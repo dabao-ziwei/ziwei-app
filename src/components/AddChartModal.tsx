@@ -76,6 +76,9 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
   const [gender, setGender] = useState<'男' | '女' | ''>('女');
   const [precision,setPrecision]=useState<'exact'|'hour'|'branch'>('exact');
   const [imported,setImported]=useState(false),[reviewed,setReviewed]=useState(false);
+  const [isImportOpen,setIsImportOpen]=useState(false);
+  const importButton=useRef<HTMLButtonElement>(null);
+  const closeImport=()=>{setIsImportOpen(false);requestAnimationFrame(()=>importButton.current?.focus({preventScroll:true}));};
   const [timeBasis,setTimeBasis]=useState<BirthExchange['timeBasis']>('original');
   const [possibleDuplicates,setPossibleDuplicates]=useState<Client[]>([]);
   const [pendingSave,setPendingSave]=useState<AddChartSubmitAction|null>(null);
@@ -149,6 +152,7 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
 
   useEffect(() => {
     if (isOpen) {
+      setIsImportOpen(false);
       setImported(false);setReviewed(false);setTimeBasis('original');setPrecision('exact');setPossibleDuplicates([]);setPendingSave(null);
       setCalendar('solar'); setEra('ad'); setIsLeapMonth(false); setSwitchError('');
       setGanZhiText('');
@@ -312,7 +316,7 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
 
   return (
     <div data-pwa-editing="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90vh]">
+      <div {...(isImportOpen?{inert:''}:{})} aria-hidden={isImportOpen||undefined} className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in duration-200 flex flex-col max-h-[90dvh]">
         <div className="flex justify-between items-center p-4 border-b border-gray-100 shrink-0">
           <h2 className="text-lg font-bold text-gray-900">{editData ? '編輯命盤' : '新增命盤'}</h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-full transition-colors">
@@ -320,8 +324,8 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
           </button>
         </div>
         
-        <div className="p-6 space-y-6 overflow-y-auto">
-          {!editData&&(initialExchange?<p className="p-3 rounded-xl bg-blue-50 text-blue-700 text-sm" role="status">已從 QR Code 填入出生資料，請逐項核對後再儲存。尚未新增命盤。</p>:<ImageImportPanel onDraft={handleImportDraft}/>)}
+        <div className="p-6 space-y-6 overflow-y-auto min-h-0">
+          {!editData&&initialExchange&&<p className="p-3 rounded-xl bg-blue-50 text-blue-700 text-sm" role="status">已從 QR Code 填入出生資料，請逐項核對後再儲存。尚未新增命盤。</p>}
           {possibleDuplicates.length>0&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2" role="alert"><p className="text-sm font-bold">有相同出生條件的命例，不一定是同一人</p>{possibleDuplicates.slice(0,8).map(c=><div key={c.id} className="text-xs flex justify-between gap-2"><span>{c.name}／{c.gender}</span><button onClick={()=>{onClose();window.location.assign(`/chart/${encodeURIComponent(c.id)}`);}} className="underline text-blue-700">使用既有命例</button></div>)}<button className="text-sm p-2 rounded border border-amber-500" onClick={()=>{setPossibleDuplicates([]);if(pendingSave)void handleSubmit(pendingSave,true);}}>仍建立新命例（不合併或覆蓋）</button><button className="ml-2 text-sm underline" onClick={()=>setPossibleDuplicates([])}>返回核對</button></div>}
           <div className="space-y-2">
             <label className="text-xs font-bold text-gray-500 block">性別</label>
@@ -505,24 +509,26 @@ export const AddChartModal: React.FC<AddChartModalProps> = ({ isOpen, onClose, o
 
         </div>
         {imported&&<label className="p-3 text-xs text-amber-900 bg-amber-50"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> {initialExchange?'我已核對 QR Code 內容、性別、出生曆法、年月日及時間；所有儲存內容由我確認。':'我已核對原圖、性別、出生曆法、年月日及時間；所有儲存內容由我確認。'}</label>}
-        <div className="p-4 bg-gray-50 flex gap-3 shrink-0">
-          <button onClick={onClose} disabled={submittingAction !== null} className="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium disabled:opacity-50">取消</button>
+        <div data-testid="chart-save-actions" className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gray-50 gap-2 shrink-0 ${editData?'flex':'grid grid-cols-2 sm:grid-cols-[auto_auto_1fr_1fr]'}`}>
+          <button onClick={onClose} disabled={submittingAction !== null} className="min-h-11 px-3 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium disabled:opacity-50">取消</button>
+          {!editData&&<button ref={importButton} type="button" onClick={()=>setIsImportOpen(true)} disabled={submittingAction!==null} className="min-h-11 px-3 py-2.5 bg-white border border-blue-200 text-blue-700 rounded-lg font-medium whitespace-nowrap disabled:opacity-50">QR Code</button>}
           <button
             onClick={() => handleSubmit('save')}
             disabled={submittingAction !== null}
-            className="flex-1 py-2.5 bg-white border border-blue-500 text-blue-600 rounded-lg hover:bg-blue-50 transition-colors font-bold flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+            className="flex-1 min-h-11 py-2.5 bg-white border border-blue-500 text-blue-600 rounded-lg hover:bg-blue-50 transition-colors font-bold flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
             {submittingAction === 'save' ? <Loader2 className="animate-spin" size={20} /> : '儲存'}
           </button>
           <button
             onClick={() => handleSubmit('save-and-open')}
             disabled={submittingAction !== null}
-            className="flex-1 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-700 shadow-lg shadow-red-200 transition-all font-bold flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+            className="flex-1 min-h-11 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-700 shadow-lg shadow-red-200 transition-all font-bold flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed whitespace-nowrap"
           >
             {submittingAction === 'save-and-open' ? <Loader2 className="animate-spin" size={20} /> : '✓ 儲存並排盤'}
           </button>
         </div>
       </div>
+      {isImportOpen&&!editData&&<ImageImportPanel onClose={closeImport} onDraft={(draft,index)=>{handleImportDraft(draft,index);closeImport();}}/>}
     </div>
   );
 };
