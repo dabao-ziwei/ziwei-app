@@ -137,7 +137,8 @@ export function ImageImportPanel({ onDraft, onClose }: {
   return <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 sm:p-4" onKeyDown={keyDown}>
     <div ref={dialog} role="dialog" aria-modal="true" aria-label="QR Code 匯入" className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[92dvh] flex flex-col overflow-hidden">
       <header className="shrink-0 flex items-center justify-between border-b p-4 gap-2">
-        <h2 className="font-bold text-lg">{title}</h2>
+        {mode !== 'choose' && <button type="button" aria-label="返回選擇匯入方式" onClick={reset} className="min-h-11 shrink-0 px-3 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-medium">← 返回</button>}
+        <h2 className={`font-bold text-lg flex-1 ${mode !== 'choose' ? 'text-center' : ''}`}>{title}</h2>
         <button type="button" aria-label="關閉 QR Code 匯入" onClick={onClose} className="min-h-11 min-w-11 text-xl rounded-lg">✕</button>
       </header>
       <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto min-h-0 space-y-4">
@@ -149,7 +150,6 @@ export function ImageImportPanel({ onDraft, onClose }: {
           <button type="button" data-testid="select-chart-image" className={buttonClass} onClick={chooseImage}>選圖<span className="block text-xs text-slate-500 mt-1">從相簿或檔案選擇命盤圖片、QR Code</span></button>
           <button type="button" className={buttonClass} onClick={startCamera}>掃 QR Code<span className="block text-xs text-slate-500 mt-1">開啟相機，對準命例 QR Code</span></button>
         </> : <>
-          <button type="button" onClick={reset} className="min-h-11 text-sm text-blue-700 underline">返回選擇匯入方式</button>
           <p className="text-xs text-slate-500">辨識在此裝置進行，不上傳命盤圖片；確認填入前不會改動原表單。</p>
           {mode !== 'scan' && <>
             <button type="button" data-testid="select-chart-image" onClick={mode === 'photo' ? photo : chooseImage} className="w-full min-h-11 p-3 rounded-lg bg-blue-600 text-white font-bold">{mode === 'photo' ? '重新拍照' : '重新選圖'}</button>
